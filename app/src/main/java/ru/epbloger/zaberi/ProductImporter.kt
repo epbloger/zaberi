@@ -377,6 +377,17 @@ private fun structuredVisiblePrice(doc:org.jsoup.nodes.Document):Long?{
     if(explicit.isNotEmpty())return explicit.singleOrNull()
     return texts.mapNotNull(::scopedProductPrice).distinct().singleOrNull()
 }
+private fun ozonRegularStatePrice(state:JSONObject):Long?{
+    if(state.has("isAvailable")&&!state.optBoolean("isAvailable",true))return null
+    fun value(key:String):Long?=rubleText(state.string(key))?:explicitRuble(state.string(key),state.string("priceCurrency")?:state.string("currency"))
+    return (if(state.has("priceWithoutCard"))value("priceWithoutCard") else value("price"))?.takeIf{it>0}
+}
+internal fun ozonComposerRegularPrice(states:JSONArray?):Long?{
+    if(states==null||states.length()>16)return null
+    return (0 until states.length()).mapNotNull{states.optJSONObject(it)?.let(::ozonRegularStatePrice)}
+        .distinct().singleOrNull()
+}
+
 // Generic offer metadata can represent a loyalty or wallet price.
 internal fun storefrontRegularPrice(html:String,page:HttpUrl,store:String):Long?{
     val doc=Jsoup.parse(html,page.toString())
@@ -385,11 +396,7 @@ internal fun storefrontRegularPrice(html:String,page:HttpUrl,store:String):Long?
             val states=doc.select("[id^=state-webPrice][data-state]").take(16)
             val prices=states.mapNotNull{element->runCatching{
                 val state=JSONObject(element.attr("data-state"))
-                fun value(key:String):Long?=rubleText(state.string(key))?:explicitRuble(state.string(key),state.string("priceCurrency")?:state.string("currency"))
-                if(state.has("isAvailable")&&!state.optBoolean("isAvailable",true))return@runCatching null
-                // priceWithoutCard is explicit; webPrice.price is the ordinary
-                // field in the supported format, not cardPrice or originalPrice.
-                if(state.has("priceWithoutCard"))value("priceWithoutCard") else value("price")
+                ozonRegularStatePrice(state)
             }.getOrNull()}
             // Ignore empty layout placeholders, but never resolve conflicting prices by guessing.
             prices.distinct().singleOrNull()?.takeIf{it>0}

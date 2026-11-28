@@ -25,6 +25,9 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.HttpUrl
 import org.json.JSONObject
 import org.json.JSONTokener
@@ -158,6 +161,80 @@ internal val readCardScript="""
  }
 })()
 """.trimIndent()
+
+// Single same-origin request for the selected public card, only after DOM
+// extraction failed. No bridge, credentials export, third-party service,
+// retry loop, or challenge bypass. The page owns its normal browser session.
+private val ozonComposerStart="""
+(function(){
+  if(!/(^|\.)ozon\.(ru|com)$/i.test(location.hostname)||!location.pathname.startsWith('/product/'))return false;
+  const slot={done:false,result:null};
+  window.__zaberiOzonCapture=slot;
+  (async function(){
+    let timer;
+    try{
+      const controller=new AbortController();
+      timer=setTimeout(()=>controller.abort(),5000);
+      const path=location.pathname;
+      const endpoint='/api/composer-api.bx/page/json/v2?url='+encodeURIComponent(path);
+      const response=await fetch(endpoint,{method:'GET',credentials:'same-origin',redirect:'error',cache:'no-store',signal:controller.signal});
+      if(!response.ok||!response.body||!(/json/i.test(response.headers.get('content-type')||'')))return;
+      const reader=response.body.getReader();
+      const decoder=new TextDecoder('utf-8');
+      let total=0,text='';
+      while(true){
+        const part=await reader.read();
+        if(part.done)break;
+        total+=part.value.byteLength;
+        if(total>2097152){await reader.cancel();return;}
+        text+=decoder.decode(part.value,{stream:true});
+      }
+      text+=decoder.decode();
+      const data=JSON.parse(text);
+      const widgets=data.widgetStates;
+      if(!widgets||typeof widgets!=='object'||Array.isArray(widgets)||location.pathname!==path)return;
+      const selected=[];
+      for(const key of Object.keys(widgets)){
+        if(!/^webPrice(?:[-_0-9]|$|V[0-9])/i.test(key))continue;
+        if(selected.length>=16){slot.result=null;return;}
+        let state=widgets[key];
+        if(typeof state==='string'){try{state=JSON.parse(state);}catch(e){continue;}}
+        if(!state||typeof state!=='object'||Array.isArray(state))continue;
+        const clean={};
+        for(const field of ['priceWithoutCard','price','priceCurrency','currency','isAvailable']){
+          const value=state[field];
+          if(typeof value==='string'&&value.length<=100||typeof value==='number'||typeof value==='boolean')clean[field]=value;
+        }
+        selected.push(clean);
+      }
+      slot.result=selected;
+    }catch(e){}finally{clearTimeout(timer);slot.done=true;}
+  })();
+  return true;
+})()
+""".trimIndent()
+
+private suspend fun WebView.readOzonComposerPrice(stillOnPage:()->Boolean):Long?=withTimeoutOrNull(6500){
+    suspend fun evaluate(script:String):String?=suspendCancellableCoroutine{continuation->
+        evaluateJavascript(script){value->if(continuation.isActive)continuation.resumeWith(Result.success(value))}
+    }
+    if(!stillOnPage()||evaluate(ozonComposerStart)!="true")return@withTimeoutOrNull null
+    try{
+        repeat(24){
+            if(!stillOnPage())return@withTimeoutOrNull null
+            val value=evaluate("(function(){const s=window.__zaberiOzonCapture;if(!s||!s.done)return null;return JSON.stringify({result:s.result});})()")
+            if(value!=null&&value!="null"){
+                val decoded=runCatching{JSONTokener(value).nextValue()}.getOrNull()
+                val result=when(decoded){is String->runCatching{JSONObject(decoded)}.getOrNull();is JSONObject->decoded;else->null}
+                return@withTimeoutOrNull ozonComposerRegularPrice(result?.optJSONArray("result"))
+            }
+            delay(250)
+        }
+        null
+    }finally{
+        if(stillOnPage())evaluateJavascript("delete window.__zaberiOzonCapture",null)
+    }
+}
 
 // Debug-only, explicitly copied by the tester. Never export URLs, page HTML,
 // account information, cookies, storage, or arbitrary page text.
@@ -315,7 +392,15 @@ internal fun ozonPriceDiagnostic(data:JSONObject):String{
                         else->if(explicit.isBlank()&&scopedValues.size==1)"Обычная цена: "+number(scopedValues.single())+" ₽" else explicit
                     }
                     stage="metadata"
-                    val result=ProductImporter.fromRenderedPage(data.getString("html"),priceText,page,seed.store,needPhoto&&partial?.photo==null)
+                    var result=ProductImporter.fromRenderedPage(data.getString("html"),priceText,page,seed.store,needPhoto&&partial?.photo==null)
+                    if(!active)return@launch
+                    if(seed.store=="Ozon"&&needPrice&&result.price==null&&result.title!=null&&
+                        data.optString("ozonPageStatus")!="blocked"&&prices("ozonPrices",::ordinaryPriceFromText).isEmpty()){
+                        stage="ozon_composer"
+                        val regular=web.readOzonComposerPrice{active&&web.url?.let{allowed(it)}==page}
+                        if(BuildConfig.DEBUG)ozonReport=(ozonReport.orEmpty()+"\nJSON карточки: "+(regular?.let{number(it)+" ₽"}?:"цена недоступна")).take(6500)
+                        if(regular!=null)result=result.copy(price=regular,warning="Обычная цена из данных открытой карточки. Проверьте цену.")
+                    }
                     if(!active)return@launch
                     stage="navigation_after_read"
                     if(web.url?.let{allowed(it)}!=page)error("Page changed")

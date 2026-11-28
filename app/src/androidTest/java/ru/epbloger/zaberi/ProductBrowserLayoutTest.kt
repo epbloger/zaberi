@@ -35,7 +35,12 @@ class ProductBrowserLayoutTest{
         SharedProductSeed("","Ozon","https://www.ozon.ru/product/2615816959/",null),
         """<main><h1>Чайник</h1></main><aside><div>1 199 ₽</div><div>С банками</div><div><div><span>1&#8201;299&#8201;₽</span><span style="text-decoration:line-through"><span>5 000 ₽</span></span></div><div><span>С другими банками</span></div></div></aside>"""
     )
-    private fun verifyRenderedPrice(seed:SharedProductSeed,body:String){
+    @Test fun ozonUsesSameOriginComposerOnlyWhenDomHasNoPrice()=verifyRenderedPrice(
+        SharedProductSeed("","Ozon","https://www.ozon.ru/product/2615816959/",null),
+        """<h1>Чайник</h1>""",
+        """{"widgetStates":{"webPrice-1":"{\"price\":\"1 299 ₽\",\"cardPrice\":\"999 ₽\",\"originalPrice\":\"5 000 ₽\"}","webGallery-1":"{}"}}"""
+    )
+    private fun verifyRenderedPrice(seed:SharedProductSeed,body:String,composerJson:String?=null){
         val result=AtomicReference<ProductLookup?>()
         val web=AtomicReference<WebView>()
         val captureError=AtomicReference<String?>()
@@ -50,6 +55,10 @@ class ProductBrowserLayoutTest{
                 // unlike loadDataWithBaseURL(..., null), whose history URL is about:blank.
                 if(request.isForMainFrame&&request.url.toString()==seed.link)
                     WebResourceResponse("text/html","UTF-8",fixture.byteInputStream(Charsets.UTF_8))
+                else if(composerJson!=null&&!request.isForMainFrame&&request.url.host=="www.ozon.ru"&&
+                    request.url.path=="/api/composer-api.bx/page/json/v2"&&
+                    request.url.getQueryParameter("url")==android.net.Uri.parse(seed.link).path)
+                    WebResourceResponse("application/json","UTF-8",composerJson.byteInputStream(Charsets.UTF_8))
                 else WebResourceResponse("text/plain","UTF-8",404,"Not Found",emptyMap(),ByteArrayInputStream(byteArrayOf()))
             },captureDiagnostic={captureError.set(it)}){result.set(it);open=false}
         }}

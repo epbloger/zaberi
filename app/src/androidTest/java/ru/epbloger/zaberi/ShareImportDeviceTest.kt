@@ -106,6 +106,15 @@ class ShareImportDeviceTest {
         assertEquals(129900L,p.price)
         assertEquals("https://ir.ozone.ru/s3/cover.jpg",p.image)
     }
+    @Test fun ozonComposerRejectsDiscountOnlyConflictsAndUnavailableOffers(){
+        fun parse(json:String)=ozonComposerRegularPrice(org.json.JSONArray(json))
+        assertEquals(129900L,parse("""[{"price":"1 299 ₽","cardPrice":"999 ₽","originalPrice":"5 000 ₽"}]"""))
+        assertEquals(129900L,parse("""[{"priceWithoutCard":"1 299 ₽","price":"999 ₽"}]"""))
+        assertNull(parse("""[{"cardPrice":"999 ₽","originalPrice":"5 000 ₽"}]"""))
+        assertNull(parse("""[{"price":"1 299 ₽"},{"price":"2 999 ₽"}]"""))
+        assertNull(parse("""[{"price":"1 299 ₽","isAvailable":false}]"""))
+        assertNull(parse("""[{"priceWithoutCard":null,"price":"999 ₽"}]"""))
+    }
     @Test fun ozonDiagnosticContainsOnlyBoundedPriceEvidence(){
         val data=org.json.JSONObject()
         data.put("html","""<h1>PrivateName</h1><div id="state-webPrice-1" data-state='{"price":"1 299 ₽","cardPrice":"999 ₽","token":"PRIVATE_TOKEN","account":"PRIVATE_ACCOUNT"}'></div>""")
