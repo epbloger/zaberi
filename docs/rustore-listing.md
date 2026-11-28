@@ -35,3 +35,6 @@
 - Условия использования: https://epbloger.github.io/zaberi/terms.html
 
 Проверить доступность публичных страниц и совпадение документов с assets/legal текущей сборки.
+
+## Иконка для публикации
+Использовать `store/rustore/zaberi-icon-512.png` (512 × 512, RGB PNG). Исходник: `store/rustore/zaberi-icon.svg`.
