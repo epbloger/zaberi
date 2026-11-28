@@ -147,12 +147,58 @@ internal val readCardScript="""
     const selected=primary.length?primary:fallback;
     if(selected.length){ozonPrices.length=0;selected.forEach(t=>ozonPrices.push(t));}
   }
-  return JSON.stringify({html:parts.join('\n'),prices:priceText.join('\n'),scopedPrices:scopedPrices,ozonPrices:ozonPrices,wbPrices:wbPrices,wbFinal:wbFinal});
+  let ozonPageStatus='';
+  if(ozonHost){
+    const bodyText=(document.body&&document.body.innerText||'').slice(0,100000);
+    ozonPageStatus=/выключите vpn|похоже, нет соединения|access denied|captcha|подтвердите, что вы не робот|доступ ограничен/i.test(bodyText)?'blocked':/с\s+другими\s+банками|без\s+(?:ozon\s+)?карты|обычная\s+цена/i.test(bodyText)?'has_label':bodyText.trim()?'no_label':'empty';
+  }
+  return JSON.stringify({html:parts.join('\n'),prices:priceText.join('\n'),scopedPrices:scopedPrices,ozonPrices:ozonPrices,wbPrices:wbPrices,wbFinal:wbFinal,ozonPageStatus:ozonPageStatus});
  } catch(e) {
   return JSON.stringify({captureError:String(e.name||'Error').slice(0,40)});
  }
 })()
 """.trimIndent()
+
+// Debug-only, explicitly copied by the tester. Never export URLs, page HTML,
+// account information, cookies, storage, or arbitrary page text.
+internal fun ozonPriceDiagnostic(data:JSONObject):String{
+    val money=Regex("[0-9][0-9 \\u00a0\\u202f\\u2009\\u2007]*(?:[.,][0-9]{1,2})?\\s*(?:₽|руб\\.?)",RegexOption.IGNORE_CASE)
+    fun amounts(value:String)=money.findAll(value.take(800)).take(8)
+        .map{it.value}.joinToString(", ").ifBlank{"нет"}
+    val html=data.optString("html").take(1600000)
+    val doc=org.jsoup.Jsoup.parse(html)
+    return buildString{
+        appendLine("ЗАБЕРИ — диагностика цены Ozon")
+        appendLine("h1: "+doc.select("h1").size)
+        val states=doc.select("[id^=state-webPrice][data-state]").take(16)
+        appendLine("Ценовых JSON-блоков: "+states.size)
+        states.forEachIndexed{i,element->
+            val state=runCatching{JSONObject(element.attr("data-state"))}.getOrNull()
+            if(state==null)appendLine("Блок $i: ошибка JSON")
+            else{
+                val keys=listOf("priceWithoutCard","price","cardPrice","originalPrice","isAvailable")
+                appendLine("Блок $i:")
+                for(key in keys)if(state.has(key)){
+                    val value=state.optString(key).take(100)
+                    val safe=if(value.matches(Regex("[0-9][0-9 .,]*"))||value=="true"||value=="false")value else amounts(value)
+                    appendLine("$key: $safe")
+                }
+            }
+        }
+        for(key in listOf("ozonPrices","scopedPrices")){
+            val array=data.optJSONArray(key)
+            appendLine("$key: "+(array?.length()?:0))
+            for(i in 0 until minOf(array?.length()?:0,24)){
+                val text=array?.optString(i).orEmpty()
+                val labels=listOf("с другими банками","без карты","без ozon карты","обычная цена","с банками","с картой")
+                    .filter{text.contains(it,ignoreCase=true)}
+                appendLine("  "+labels.joinToString("/")+": "+amounts(text))
+            }
+        }
+        val status=data.optString("ozonPageStatus")
+        if(status in setOf("blocked","has_label","no_label","empty"))appendLine("Страница: $status")
+    }.take(6000)
+}
 
 @Composable internal fun ProductBrowserDialog(seed:SharedProductSeed,needPhoto:Boolean,needPrice:Boolean,close:()->Unit,
     loadPage:(WebView,HttpUrl)->Unit={view,url->view.loadUrl(url.toString())},
@@ -165,6 +211,7 @@ internal val readCardScript="""
     var busy by remember{mutableStateOf(false)}
     var partial by remember{mutableStateOf<ProductLookup?>(null)}
     var manualPrice by remember{mutableStateOf("")}
+    var ozonReport by remember{mutableStateOf<String?>(null)}
     var message by remember{mutableStateOf("Открываем карточку…")}
     var locked by remember{mutableStateOf<HttpUrl?>(start.takeUnless{isShortProductUrl(it,seed.store)})}
     var active by remember{mutableStateOf(true)}
@@ -247,6 +294,7 @@ internal val readCardScript="""
                         else->error("Empty capture")
                     }
                     stage="script"
+                    if(BuildConfig.DEBUG&&seed.store=="Ozon")ozonReport=runCatching{ozonPriceDiagnostic(data)}.getOrNull()
                     if(data.has("captureError"))error("Script error")
                     stage="price"
                     val explicit=data.getString("prices")
@@ -283,6 +331,7 @@ internal val readCardScript="""
                 catch(e:Exception){if(active){
                     val frame=e.stackTrace.firstOrNull()?.let{it.className+"."+it.methodName+":"+it.lineNumber}.orEmpty()
                     val diagnostic=stage+":"+e.javaClass.simpleName+":"+frame
+                    if(BuildConfig.DEBUG&&seed.store=="Ozon")ozonReport=(ozonReport.orEmpty()+"\nЭтап: "+diagnostic).take(6500)
                     captureDiagnostic?.invoke(diagnostic)
                     android.util.Log.w("ProductImport","Rendered capture failed: "+diagnostic)
                     message="Не удалось прочитать карточку. Попробуйте после загрузки."
@@ -311,6 +360,13 @@ internal val readCardScript="""
                         TextButton(enabled=ready&&!busy,onClick={capture()}){Text("Повторить")}
                         TextButton(enabled=!busy,onClick={apply(pending)}){Text("Без цены")}
                     }
+                }
+                if(BuildConfig.DEBUG&&seed.store=="Ozon"&&ozonReport!=null){
+                    TextButton(enabled=!busy,onClick={
+                        val clipboard=context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                        clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Диагностика цены Ozon",ozonReport.orEmpty()))
+                        message="Диагностика скопирована. Вставьте её в чат."
+                    },modifier=Modifier.testTag("copy_ozon_diagnostic")){Text("Скопировать диагностику Ozon")}
                 }
                 if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
                 Text(message,modifier=Modifier.testTag("product_browser_message"),style=MaterialTheme.typography.bodySmall,maxLines=3)
