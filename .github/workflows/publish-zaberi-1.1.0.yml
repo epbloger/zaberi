@@ -1,0 +1,37 @@
+name: Publish ZABERI 1.1.0
+on:
+  push:
+    branches: [release/publish-v1.1.0]
+    paths: ['.github/workflows/publish-zaberi-1.1.0.yml']
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish:
+    if: github.repository == 'epbloger/zaberi'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: epbloger/zaberi
+    steps:
+      - name: Verify existing successful CI and publish source release
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(gh api repos/epbloger/zaberi/actions/runs/46245085186 --jq '.conclusion')" = success
+          test "$(gh api repos/epbloger/zaberi/actions/runs/46245085186 --jq '.head_sha')" = bd462cc18b797a8772c0320283d1737122b35cd2
+          cat > "$RUNNER_TEMP/notes.md" <<'NOTES'
+          Главное в 1.1.0 — перенос товаров непосредственно из приложений интернет-магазинов и маркетплейсов через «Поделиться».
+
+          - Автозаполнение доступных названия, цены, фотографии и ссылки; возможность дополнить данные вручную.
+          - Интерактивное обучение, которое можно пропустить и повторить.
+          - Удобные быстрые действия со статусами заказов.
+
+          Android 8.0 и новее. Бесплатно, содержит рекламу.
+
+          [Скачать приложение в RuStore](https://www.rustore.ru/catalog/app/ru.epbloger.zaberi) · [Официальный сайт](https://epbloger.github.io/zaberi/).
+
+          Актуальная доступная версия указана в RuStore. Установочный файл распространяется через RuStore; неподписанный APK публично не публикуется.
+          NOTES
+          gh release create v1.1.0 --target aa8267ae4780fcc5894a778e7ee580c674c77b3d --title 'ЗАБЕРИ. 1.1.0 — импорт товаров из маркетплейсов' --notes-file "$RUNNER_TEMP/notes.md"
