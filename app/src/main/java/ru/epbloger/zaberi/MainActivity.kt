@@ -95,6 +95,12 @@ class MainActivity:ComponentActivity(){
     var guidePractice by rememberSaveable{mutableStateOf(false)}
     fun clearImport(){vm.clearProductImport(shareId);shareId=null;imported=""}
     fun stopGuide(){guideStep=-1;guidePractice=false;preferences.finishTutorial()}
+    fun finishPractice(){
+        // Finish the training and select its next screen in the same UI event.
+        // Do not briefly show the real order list while an effect is pending.
+        guideStep=GuideStep.ORDERS.ordinal;guidePractice=false;tab=0;add=false;editing=false
+    }
+    fun closeForm(){if(!saving){if(guidePractice)finishPractice() else {add=false;editing=false}}}
     var settingsPage by rememberSaveable{mutableStateOf("")}
     var searchVisible by rememberSaveable{mutableStateOf(false)}
     val snack=remember{SnackbarHostState()}
@@ -131,7 +137,7 @@ class MainActivity:ComponentActivity(){
     LaunchedEffect(add,editing,shareId){
         if(!add&&!editing){
             if(shareId!=null)clearImport()
-            if(guidePractice){guidePractice=false;guideStep=GuideStep.ORDERS.ordinal;tab=0}
+            if(guidePractice)finishPractice()
         }
     }
     LaunchedEffect(openId,orders,saving,add,editing,shared?.id){if(!saving&&!add&&!editing&&shared==null&&openId!=null&&orders.any{it.id==openId}){guideStep=-1;guidePractice=false;add=false;editing=false;settingsPage="";tab=0;selected=openId;openedStatus=null;consumeId()}}
@@ -146,7 +152,7 @@ class MainActivity:ComponentActivity(){
             if(!add&&!editing&&selected==null&&tab==0&&shared==null&&openId==null&&settingsPage.isEmpty()&&guideStep<0&&!guidePractice)runCatching{adController?.atNaturalPause()}
         }
     }
-    BackHandler(enabled=guideStep>=0||add||editing||order!=null||settingsPage.isNotEmpty()||searchVisible){if(saving)Unit else if(guideStep>=0)stopGuide() else if(add)add=false else if(editing)editing=false else if(order!=null)closeDetail() else if(settingsPage.isNotEmpty())settingsPage=if(settingsPage in listOf("Конфиденциальность","Условия использования","Реклама и сторонние сервисы","Разработчик и контакты"))"Юридическая информация" else "" else searchVisible=false}
+    BackHandler(enabled=guideStep>=0||add||editing||order!=null||settingsPage.isNotEmpty()||searchVisible){if(saving)Unit else if(guideStep>=0)stopGuide() else if(add||editing)closeForm() else if(order!=null)closeDetail() else if(settingsPage.isNotEmpty())settingsPage=if(settingsPage in listOf("Конфиденциальность","Условия использования","Реклама и сторонние сервисы","Разработчик и контакты"))"Юридическая информация" else "" else searchVisible=false}
     val nav=listOf("Заказы","Календарь","Статистика","Настройки")
     val icons=listOf(Icons.Default.Inventory2,Icons.Default.CalendarMonth,Icons.Default.BarChart,Icons.Default.Settings)
     if(guideStep>=0&&!add&&!editing&&shared==null&&openId==null){
@@ -163,11 +169,11 @@ class MainActivity:ComponentActivity(){
         Box(Modifier.fillMaxSize()){
             key(if(add)"new:"+(shareId?:"manual") else order?.id){
                 val state=productImport?.takeIf{add&&it.requestId==shareId}
-                OrderForm(if(add)null else order,if(add)imported else "",catalog,orders,saving,{if(!saving){add=false;editing=false}},
+                OrderForm(if(add)null else order,if(add)imported else "",catalog,orders,saving,::closeForm,
                     sharedState=state,enableLookup=state?.let{current->{preferences.onlineProductImport(true);vm.enrichSharedProduct(current.requestId)}},
                     cancelLookup=state?.let{current->{vm.cancelProductImport(current.requestId)}},
                     renderedLookup=state?.let{current->{result:ProductLookup->vm.applyRenderedProduct(current.requestId,result)}},practice=guidePractice){o,photo->
-                    if(guidePractice){add=false;editing=false}else vm.saveForm(o,!add,photo)
+                    if(guidePractice)finishPractice() else vm.saveForm(o,!add,photo)
                 }
             }
             SnackbarHost(snack,Modifier.align(Alignment.TopCenter)){data->Snackbar(data,containerColor=MaterialTheme.colorScheme.errorContainer,contentColor=MaterialTheme.colorScheme.onErrorContainer)}
