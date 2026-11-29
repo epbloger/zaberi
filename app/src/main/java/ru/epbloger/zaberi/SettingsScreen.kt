@@ -135,19 +135,20 @@ import java.util.Locale
     var confirm by remember{mutableStateOf("")}
     var busy by remember{mutableStateOf(false)}
     var message by remember{mutableStateOf("")}
+    var messageIsWarning by remember{mutableStateOf(false)}
     fun run(uri:android.net.Uri?,kind:String){
         val pass=password;password="";confirm="";action=""
         if(uri==null)return
-        busy=true
+        busy=true;messageIsWarning=false;message=""
         scope.launch{
             try{
                 message=when(kind){
                     "export"->{PrivateFiles.export(ctx,uri,pass);"Защищённая копия сохранена"}
-                    "restore"->if(PrivateFiles.restore(ctx,uri,pass))"Данные восстановлены" else "Данные восстановлены, но не удалось обновить напоминания."
+                    "restore"->if(PrivateFiles.restore(ctx,uri,pass))"Данные восстановлены" else {messageIsWarning=true;"Данные восстановлены, но не удалось обновить напоминания."}
                     else->{PrivateFiles.csv(ctx,uri);"Таблица сохранена"}
                 }
             }catch(e:kotlinx.coroutines.CancellationException){throw e}
-            catch(e:Exception){message=if(kind=="restore")"Не удалось восстановить: проверьте пароль и файл. При ошибке проверки данные не заменяются." else "Не удалось сохранить файл."}
+            catch(e:Exception){messageIsWarning=true;message=if(kind=="restore")"Не удалось восстановить: проверьте пароль и файл. При ошибке проверки данные не заменяются." else "Не удалось сохранить файл."}
             finally{busy=false}
         }
     }
@@ -161,14 +162,14 @@ import java.util.Locale
     OrderAction("Восстановить из копии",Icons.Default.Restore,ActionTone.RETURN,filled=false,enabled=!busy){action="restore";password="";confirm=""}
     OrderAction("Экспорт операций CSV",Icons.Default.FileDownload,ActionTone.NEUTRAL,filled=false,enabled=!busy){action="csv"}
     if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
-    if(message.isNotBlank())Text(message)
+    if(message.isNotBlank())Text(message,color=if(messageIsWarning)MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
     if(action.isNotEmpty()){
         val kind=action
         AlertDialog(onDismissRequest={action="";password="";confirm=""},title={Text(when(kind){"export"->"Пароль резервной копии";"restore"->"Заменить текущие данные?";else->"Экспорт операций"})},text={
             Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(UiSpacing.Related)){
-                if(kind=="csv")Text("CSV не зашифрован и содержит названия покупок и суммы. Сохраняйте его только в доверенном месте.")
+                if(kind=="csv")Text("CSV не зашифрован и содержит названия покупок и суммы. Сохраняйте его только в доверенном месте.",color=MaterialTheme.colorScheme.error)
                 else{
-                    if(kind=="restore")Text("Все текущие заказы, операции и фото будут заменены содержимым копии. Сначала сохраните текущие данные, если они нужны.")
+                    if(kind=="restore")Text("Все текущие заказы, операции и фото будут заменены содержимым копии. Сначала сохраните текущие данные, если они нужны.",color=MaterialTheme.colorScheme.error)
                     OutlinedTextField(password,{password=it},label={Text("Пароль (от 8 символов)")},visualTransformation=PasswordVisualTransformation(),singleLine=true)
                     if(kind=="export")OutlinedTextField(confirm,{confirm=it},label={Text("Повторите пароль")},visualTransformation=PasswordVisualTransformation(),singleLine=true)
                 }
@@ -213,7 +214,7 @@ import java.util.Locale
     Text("Удаление данных",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold)
     Text("Можно очистить все заказы, фото, историю, финансовые операции и сохранённые справочники. Ранее экспортированные файлы останутся в выбранных местах.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
     OrderAction("Удалить все данные заказов",Icons.Default.DeleteOutline,ActionTone.DANGER,filled=false){confirm=true}
-    if(confirm)AlertDialog(onDismissRequest={confirm=false},title={Text("Удалить все заказы?")},text={Text("Это действие нельзя отменить без резервной копии. Настройки оформления и уведомлений сохранятся.")},confirmButton={Button(colors=actionButtonColors(ActionTone.DANGER),onClick={vm.clearData();confirm=false}){Text("Удалить всё")}},dismissButton={TextButton(onClick={confirm=false}){Text("Отмена")}})
+    if(confirm)AlertDialog(onDismissRequest={confirm=false},title={Text("Удалить все заказы?")},text={Text("Это действие нельзя отменить без резервной копии. Настройки оформления и уведомлений сохранятся.",color=MaterialTheme.colorScheme.error)},confirmButton={Button(colors=actionButtonColors(ActionTone.DANGER),onClick={vm.clearData();confirm=false}){Text("Удалить всё")}},dismissButton={TextButton(onClick={confirm=false}){Text("Отмена")}})
 }
 
 @Composable internal fun MapCacheSettings(){
@@ -221,5 +222,5 @@ import java.util.Locale
     val scope=rememberCoroutineScope()
     var cacheMessage by remember{mutableStateOf("")}
     OutlinedButton(onClick={scope.launch{cacheMessage=if(withContext(kotlinx.coroutines.Dispatchers.IO){clearPickupMapCache(ctx)})"Кэш карты очищен. Сохранённые ПВЗ не изменились." else "Не удалось очистить кэш карты."}},modifier=Modifier.fillMaxWidth().heightIn(min=UiSpacing.Touch)){Text("Очистить кэш карты")}
-    if(cacheMessage.isNotBlank())Text(cacheMessage,style=MaterialTheme.typography.bodySmall)
+    if(cacheMessage.isNotBlank())Text(cacheMessage,style=MaterialTheme.typography.bodySmall,color=if(cacheMessage.startsWith("Не удалось"))MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
 }

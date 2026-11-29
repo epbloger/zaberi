@@ -40,7 +40,11 @@ class ProductBrowserLayoutTest{
         """<h1>Чайник</h1>""",
         """{"widgetStates":{"webPrice-1":"{\"price\":\"1 299 ₽\",\"cardPrice\":\"999 ₽\",\"originalPrice\":\"5 000 ₽\"}","webGallery-1":"{}"}}"""
     )
-    private fun verifyRenderedPrice(seed:SharedProductSeed,body:String,composerJson:String?=null){
+    @Test fun ozonMissingPriceAllowsManualEntryWithoutUserDiagnostics()=verifyRenderedPrice(
+        SharedProductSeed("","Ozon","https://www.ozon.ru/product/2615816959/",null),
+        """<h1>Чайник</h1>""",manual=true
+    )
+    private fun verifyRenderedPrice(seed:SharedProductSeed,body:String,composerJson:String?=null,manual:Boolean=false){
         val result=AtomicReference<ProductLookup?>()
         val web=AtomicReference<WebView>()
         val captureError=AtomicReference<String?>()
@@ -93,6 +97,14 @@ class ProductBrowserLayoutTest{
         for(action in listOf(MotionEvent.ACTION_DOWN,MotionEvent.ACTION_UP)){
             val event=MotionEvent.obtain(down,SystemClock.uptimeMillis(),action,tapX,tapY,0)
             try{instrumentation.sendPointerSync(event)}finally{event.recycle()}
+        }
+        if(manual){
+            compose.waitUntil(20000){compose.onAllNodesWithTag("browser_manual_price").fetchSemanticsNodes().isNotEmpty()||captureError.get()!=null}
+            assertNull(captureError.get())
+            compose.onNodeWithText(STORE_PRICE_UNAVAILABLE).assertIsDisplayed()
+            compose.onNodeWithTag("copy_ozon_diagnostic").assertDoesNotExist()
+            compose.onNodeWithTag("browser_manual_price").performTextInput("1299")
+            compose.onNodeWithTag("capture_product").assertIsEnabled().performClick()
         }
         try{compose.waitUntil(20000){result.get()!=null||captureError.get()!=null}}
         catch(e:ComposeTimeoutException){

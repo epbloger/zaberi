@@ -236,47 +236,6 @@ private suspend fun WebView.readOzonComposerPrice(stillOnPage:()->Boolean):Long?
     }
 }
 
-// Debug-only, explicitly copied by the tester. Never export URLs, page HTML,
-// account information, cookies, storage, or arbitrary page text.
-internal fun ozonPriceDiagnostic(data:JSONObject):String{
-    val money=Regex("[0-9][0-9 \\u00a0\\u202f\\u2009\\u2007]*(?:[.,][0-9]{1,2})?\\s*(?:₽|руб\\.?)",RegexOption.IGNORE_CASE)
-    fun amounts(value:String)=money.findAll(value.take(800)).take(8)
-        .map{it.value}.joinToString(", ").ifBlank{"нет"}
-    val html=data.optString("html").take(1600000)
-    val doc=org.jsoup.Jsoup.parse(html)
-    return buildString{
-        appendLine("ЗАБЕРИ — диагностика цены Ozon")
-        appendLine("h1: "+doc.select("h1").size)
-        val states=doc.select("[id^=state-webPrice][data-state]").take(16)
-        appendLine("Ценовых JSON-блоков: "+states.size)
-        states.forEachIndexed{i,element->
-            val state=runCatching{JSONObject(element.attr("data-state"))}.getOrNull()
-            if(state==null)appendLine("Блок $i: ошибка JSON")
-            else{
-                val keys=listOf("priceWithoutCard","price","cardPrice","originalPrice","isAvailable")
-                appendLine("Блок $i:")
-                for(key in keys)if(state.has(key)){
-                    val value=state.optString(key).take(100)
-                    val safe=if(value.matches(Regex("[0-9][0-9 .,]*"))||value=="true"||value=="false")value else amounts(value)
-                    appendLine("$key: $safe")
-                }
-            }
-        }
-        for(key in listOf("ozonPrices","scopedPrices")){
-            val array=data.optJSONArray(key)
-            appendLine("$key: "+(array?.length()?:0))
-            for(i in 0 until minOf(array?.length()?:0,24)){
-                val text=array?.optString(i).orEmpty()
-                val labels=listOf("с другими банками","без карты","без ozon карты","обычная цена","с банками","с картой")
-                    .filter{text.contains(it,ignoreCase=true)}
-                appendLine("  "+labels.joinToString("/")+": "+amounts(text))
-            }
-        }
-        val status=data.optString("ozonPageStatus")
-        if(status in setOf("blocked","has_label","no_label","empty"))appendLine("Страница: $status")
-    }.take(6000)
-}
-
 @Composable internal fun ProductBrowserDialog(seed:SharedProductSeed,needPhoto:Boolean,needPrice:Boolean,close:()->Unit,
     loadPage:(WebView,HttpUrl)->Unit={view,url->view.loadUrl(url.toString())},
     localResponse:((WebResourceRequest)->WebResourceResponse?)?=null,
@@ -288,7 +247,7 @@ internal fun ozonPriceDiagnostic(data:JSONObject):String{
     var busy by remember{mutableStateOf(false)}
     var partial by remember{mutableStateOf<ProductLookup?>(null)}
     var manualPrice by remember{mutableStateOf("")}
-    var ozonReport by remember{mutableStateOf<String?>(null)}
+    var messageIsWarning by remember{mutableStateOf(false)}
     var message by remember{mutableStateOf("Открываем карточку…")}
     var locked by remember{mutableStateOf<HttpUrl?>(start.takeUnless{isShortProductUrl(it,seed.store)})}
     var active by remember{mutableStateOf(true)}
@@ -317,23 +276,23 @@ internal fun ozonPriceDiagnostic(data:JSONObject):String{
                 override fun shouldOverrideUrlLoading(view:WebView,request:WebResourceRequest):Boolean{
                     if(!request.isForMainFrame)return request.url.scheme!="https"
                     val url=allowed(request.url.toString())
-                    if(url==null){message="Можно открывать только выбранную карточку товара.";return true}
+                    if(url==null){messageIsWarning=true;message="Можно открывать только выбранную карточку товара.";return true}
                     return false
                 }
                 override fun onPageStarted(view:WebView,url:String?,favicon:Bitmap?){
                     ready=false
-                    if(url==null||allowed(url)==null){view.stopLoading();message="Переход за пределы карточки остановлен."}
+                    if(url==null||allowed(url)==null){view.stopLoading();messageIsWarning=true;message="Переход за пределы карточки остановлен."}
                 }
                 override fun onPageFinished(view:WebView,url:String?){
                     val page=url?.let{allowed(it)}
                     if(page!=null&&!isShortProductUrl(page,seed.store)){
                         if(locked==null)locked=page
                         ready=true
-                        message="Когда цена и фото видны, нажмите «Перенести данные»."
+                        messageIsWarning=false;message="Когда цена и фото видны, нажмите «Перенести данные»."
                     }
                 }
                 override fun onReceivedError(view:WebView,request:WebResourceRequest,error:WebResourceError){
-                    if(request.isForMainFrame){ready=false;message="Магазин не открыл карточку. Можно вернуться к заказу."}
+                    if(request.isForMainFrame){ready=false;messageIsWarning=true;message="Магазин не открыл карточку. Можно вернуться к заказу."}
                 }
             }
         }
@@ -350,10 +309,10 @@ internal fun ozonPriceDiagnostic(data:JSONObject):String{
     fun capture(){
         val page=web.url?.let{allowed(it)}
         if(page==null||isShortProductUrl(page,seed.store)){
-            message="Дождитесь открытия карточки.";return
+            messageIsWarning=false;message="Дождитесь открытия карточки.";return
         }
         busy=true
-        message="Читаем данные карточки…"
+        messageIsWarning=false;message="Читаем данные карточки…"
         web.evaluateJavascript(readCardScript){raw->
             if(!active)return@evaluateJavascript
             // WebView must be accessed only on Android's main looper, including
@@ -371,7 +330,6 @@ internal fun ozonPriceDiagnostic(data:JSONObject):String{
                         else->error("Empty capture")
                     }
                     stage="script"
-                    if(BuildConfig.DEBUG&&seed.store=="Ozon")ozonReport=runCatching{ozonPriceDiagnostic(data)}.getOrNull()
                     if(data.has("captureError"))error("Script error")
                     stage="price"
                     val explicit=data.getString("prices")
@@ -398,7 +356,6 @@ internal fun ozonPriceDiagnostic(data:JSONObject):String{
                         data.optString("ozonPageStatus")!="blocked"&&prices("ozonPrices",::ordinaryPriceFromText).isEmpty()){
                         stage="ozon_composer"
                         val regular=web.readOzonComposerPrice{active&&web.url?.let{allowed(it)}==page}
-                        if(BuildConfig.DEBUG)ozonReport=(ozonReport.orEmpty()+"\nJSON карточки: "+(regular?.let{number(it)+" ₽"}?:"цена недоступна")).take(6500)
                         if(regular!=null)result=result.copy(price=regular,warning="Обычная цена из данных открытой карточки. Проверьте цену.")
                     }
                     if(!active)return@launch
@@ -406,20 +363,19 @@ internal fun ozonPriceDiagnostic(data:JSONObject):String{
                     if(web.url?.let{allowed(it)}!=page)error("Page changed")
                     val previous=partial
                     val combined=result.copy(title=result.title?:previous?.title,photo=previous?.photo?:result.photo)
-                    if(combined.title==null&&combined.price==null&&combined.photo==null){
-                        message="Данные пока не видны. Дождитесь загрузки и повторите."
-                    }else if(needPrice&&combined.price==null){
-                        partial=combined
-                        message="Цена не распознана. Укажите её по карточке или повторите чтение."
+                    if(needPrice&&combined.price==null){
+                        partial=combined.copy(warning=STORE_PRICE_UNAVAILABLE)
+                        messageIsWarning=true;message=STORE_PRICE_UNAVAILABLE
+                    }else if(combined.title==null&&combined.price==null&&combined.photo==null){
+                        messageIsWarning=true;message="Данные пока не видны. Дождитесь загрузки и повторите."
                     }else apply(combined)
                 }catch(e:kotlinx.coroutines.CancellationException){throw e}
                 catch(e:Exception){if(active){
                     val frame=e.stackTrace.firstOrNull()?.let{it.className+"."+it.methodName+":"+it.lineNumber}.orEmpty()
                     val diagnostic=stage+":"+e.javaClass.simpleName+":"+frame
-                    if(BuildConfig.DEBUG&&seed.store=="Ozon")ozonReport=(ozonReport.orEmpty()+"\nЭтап: "+diagnostic).take(6500)
                     captureDiagnostic?.invoke(diagnostic)
                     android.util.Log.w("ProductImport","Rendered capture failed: "+diagnostic)
-                    message="Не удалось прочитать карточку. Попробуйте после загрузки."
+                    messageIsWarning=true;message="Не удалось прочитать карточку. Попробуйте после загрузки."
                 }}
                 finally{if(active)busy=false}
             }
@@ -439,22 +395,15 @@ internal fun ozonPriceDiagnostic(data:JSONObject):String{
                     val parsed=parseMoney(manualPrice)
                     OutlinedTextField(manualPrice,{manualPrice=it},Modifier.fillMaxWidth().testTag("browser_manual_price"),
                         label={Text("Цена на карточке, ₽")},singleLine=true,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),isError=manualPrice.isNotBlank()&&parsed==null)
-                    Button(enabled=!busy&&parsed!=null,onClick={apply(pending.copy(price=parsed,warning="Цена указана вами по карточке. Проверьте данные."))},
+                    Button(enabled=!busy&&parsed!=null,onClick={apply(pending.copy(price=parsed,warning=null))},
                         modifier=Modifier.fillMaxWidth().heightIn(min=48.dp).testTag("capture_product")){Text("Перенести данные")}
                     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){
                         TextButton(enabled=ready&&!busy,onClick={capture()}){Text("Повторить")}
                         TextButton(enabled=!busy,onClick={apply(pending)}){Text("Без цены")}
                     }
                 }
-                if(BuildConfig.DEBUG&&seed.store=="Ozon"&&ozonReport!=null){
-                    TextButton(enabled=!busy,onClick={
-                        val clipboard=context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                        clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Диагностика цены Ozon",ozonReport.orEmpty()))
-                        message="Диагностика скопирована. Вставьте её в чат."
-                    },modifier=Modifier.testTag("copy_ozon_diagnostic")){Text("Скопировать диагностику Ozon")}
-                }
                 if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
-                Text(message,modifier=Modifier.testTag("product_browser_message"),style=MaterialTheme.typography.bodySmall,maxLines=3)
+                Text(message,modifier=Modifier.testTag("product_browser_message"),style=MaterialTheme.typography.bodySmall,color=if(messageIsWarning)MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
                 AndroidView(factory={web},modifier=Modifier.weight(1f).fillMaxWidth().testTag("product_browser"))
             }
         }

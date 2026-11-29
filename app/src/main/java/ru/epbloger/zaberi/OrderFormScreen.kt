@@ -116,7 +116,7 @@ import java.util.Locale
                 OutlinedCard(Modifier.fillMaxWidth().testTag("shared_import_panel"),shape=RoundedCornerShape(UiSpacing.CardRadius)){
                     Column(Modifier.padding(UiSpacing.Card),verticalArrangement=Arrangement.spacedBy(UiSpacing.Related)){
                         Text("Импорт из магазина",fontWeight=FontWeight.Bold)
-                        Text("Проверьте данные. Цена карточки может отличаться от суммы покупки. Отметьте оплату только если уже заплатили.",style=MaterialTheme.typography.bodySmall)
+                        Text("Проверьте данные. Цена карточки может отличаться от суммы покупки. Отметьте оплату только если уже заплатили.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.error)
                         if(importLoading){
                             LinearProgressIndicator(Modifier.fillMaxWidth().testTag("import_loading"))
                             Text("Получаем сведения о товаре… Можно заполнить остальные поля или остановить загрузку.",style=MaterialTheme.typography.bodySmall)
@@ -132,7 +132,12 @@ import java.util.Locale
                             }
                         }
                         if(!sourceChanged){
-                            sharedState.message?.let{Text(it,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)}
+                            val missingPrice=sharedState.attempted&&!sharedState.loading&&price.isBlank()&&sharedState.price==null&&seed.price==null
+                            if(missingPrice)Text(STORE_PRICE_UNAVAILABLE,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.error,modifier=Modifier.testTag("import_price_unavailable"))
+                            sharedState.message?.let{msg->
+                                val detail=msg.removePrefix(STORE_PRICE_UNAVAILABLE).trim()
+                                if(detail.isNotBlank())Text(detail,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.error)
+                            }
                             if(!sharedState.loading&&enableLookup!=null&&publicProductUrl(seed.link,seed.store)!=null&&
                                 (price.isBlank()||name.isBlank()||sharedState.photo==null&&!photoRemoved||seed.store in setOf("Ozon","Wildberries"))){
                                 Text("Можно дополнить заказ из открытой карточки. Магазин и сервис изображений получат сетевой запрос. Без входа в аккаунт.",style=MaterialTheme.typography.bodySmall)
@@ -147,7 +152,7 @@ import java.util.Locale
                                 }
                             }
                         }
-                        if(sourceChanged)Text("Магазин или ссылка изменены. Проверьте название и цену; фото из прежней карточки не сохранится.",style=MaterialTheme.typography.bodySmall)
+                        if(sourceChanged)Text("Магазин или ссылка изменены. Проверьте название и цену; фото из прежней карточки не сохранится.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.error)
                     }
                 }
             }
@@ -157,7 +162,7 @@ import java.util.Locale
             Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(UiSpacing.Related)){(catalog.filter{it.kind=="store"}.map{it.value}+stores).distinct().take(30).forEach{s->FilterChip(store==s,{if(store!=s){point="";pointLat=null;pointLon=null};store=s},{Text(s)})}}
             if(store !in stores || advanced)OutlinedTextField(store,{if(store!=it){point="";pointLat=null;pointLon=null};store=it},modifier=Modifier.fillMaxWidth().testTag("order_store"),label={Text("Название магазина")},singleLine=true)
             else TextButton(onClick={advanced=true;store="";point="";pointLat=null;pointLon=null}){Text("Другой магазин")}
-            OutlinedTextField(price,{priceTouched=true;price=it},modifier=Modifier.fillMaxWidth().testTag("order_price"),label={Text("Стоимость, ₽ (необязательно)")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),singleLine=true)
+            OutlinedTextField(price,{priceTouched=true;price=it},modifier=Modifier.fillMaxWidth().testTag("order_price"),label={Text("Стоимость, ₽ (необязательно)")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),singleLine=true,isError=price.isNotBlank()&&parsed==null,supportingText=if(price.isNotBlank()&&parsed==null){{Text("Введите корректную стоимость")}}else null)
             if(old==null){
                 Row(verticalAlignment=Alignment.CenterVertically){Checkbox(paid,{paid=it});Text("Оплачен")}
                 Text("Статус заказа",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.SemiBold)
@@ -172,7 +177,7 @@ import java.util.Locale
                 Field(link,{if(link!=it)linkTouched=true;link=it;duplicateConfirmed=false},"Ссылка на товар")
                 OutlinedTextField(note,{note=it},Modifier.fillMaxWidth(),label={Text("Заметка")})
             }
-            if(duplicate)Row(verticalAlignment=Alignment.CenterVertically){Checkbox(duplicateConfirmed,{duplicateConfirmed=it});Text("Похожий заказ уже есть. Добавить ещё один?")}
+            if(duplicate)Row(verticalAlignment=Alignment.CenterVertically){Checkbox(duplicateConfirmed,{duplicateConfirmed=it});Text("Похожий заказ уже есть. Добавить ещё один?",color=MaterialTheme.colorScheme.error)}
         }
     }
 }

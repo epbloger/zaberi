@@ -115,20 +115,6 @@ class ShareImportDeviceTest {
         assertNull(parse("""[{"price":"1 299 ₽","isAvailable":false}]"""))
         assertNull(parse("""[{"priceWithoutCard":null,"price":"999 ₽"}]"""))
     }
-    @Test fun ozonDiagnosticContainsOnlyBoundedPriceEvidence(){
-        val data=org.json.JSONObject()
-        data.put("html","""<h1>PrivateName</h1><div id="state-webPrice-1" data-state='{"price":"1 299 ₽","cardPrice":"999 ₽","token":"PRIVATE_TOKEN","account":"PRIVATE_ACCOUNT"}'></div>""")
-        data.put("ozonPrices",org.json.JSONArray().put("PRIVATE_ADDRESS 1 299 ₽ с другими банками"))
-        data.put("ozonPageStatus","has_label")
-        val report=ozonPriceDiagnostic(data)
-        assertTrue(report.contains("price: 1 299 ₽"))
-        assertTrue(report.contains("cardPrice: 999 ₽"))
-        assertTrue(report.contains("has_label"))
-        assertTrue(report.contains("с другими банками"))
-        assertFalse(report.contains("PRIVATE"))
-        assertFalse(report.contains("PrivateName"))
-        assertFalse(report.contains("data-state"))
-    }
     @Test fun ozonStateWithEmptyPlaceholderUsesOnlyUnambiguousRegularPrice(){
         val page="https://www.ozon.ru/product/2615816959/".toHttpUrl()
         val empty="""<div id="state-webPrice-0" data-state='{}'></div>"""

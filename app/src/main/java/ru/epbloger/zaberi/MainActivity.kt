@@ -170,12 +170,12 @@ class MainActivity:ComponentActivity(){
                     if(guidePractice){add=false;editing=false}else vm.saveForm(o,!add,photo)
                 }
             }
-            SnackbarHost(snack,Modifier.align(Alignment.TopCenter))
+            SnackbarHost(snack,Modifier.align(Alignment.TopCenter)){data->Snackbar(data,containerColor=MaterialTheme.colorScheme.errorContainer,contentColor=MaterialTheme.colorScheme.onErrorContainer)}
         }
     }else Scaffold(
         contentWindowInsets=WindowInsets(0,0,0,0),
         containerColor=MaterialTheme.colorScheme.background,
-        snackbarHost={SnackbarHost(snack)},
+        snackbarHost={SnackbarHost(snack){data->Snackbar(data,containerColor=MaterialTheme.colorScheme.errorContainer,contentColor=MaterialTheme.colorScheme.onErrorContainer)}},
         topBar={TopAppBar(
             windowInsets=WindowInsets(0,0,0,0),
             title={Text(order?.name?:if(tab==0)"ЗАБЕРИ." else if(tab==3&&settingsPage.isNotEmpty())settingsPage else nav[tab],fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis)},
@@ -201,7 +201,7 @@ class MainActivity:ComponentActivity(){
     val waitingShare=shared
     if(waitingShare!=null&&(add||editing)&&!saving){
         AlertDialog(onDismissRequest={vm.dismissShare(waitingShare.id)},
-            title={Text("Открыть новый товар?")},text={Text("У вас открыт несохранённый заказ. Если открыть новую карточку, изменения текущего черновика не сохранятся.")},
+            title={Text("Открыть новый товар?")},text={Text("У вас открыт несохранённый заказ. Если открыть новую карточку, изменения текущего черновика не сохранятся.",color=MaterialTheme.colorScheme.error)},
             confirmButton={TextButton(onClick={clearImport();openShared(waitingShare)}){Text("Открыть новый")}},
             dismissButton={TextButton(onClick={vm.dismissShare(waitingShare.id)}){Text("Оставить черновик")}})
     }

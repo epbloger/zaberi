@@ -31,6 +31,7 @@ import java.util.concurrent.TimeUnit
 
 internal data class ProductMetadata(val title:String?,val price:Long?,val image:String?)
 internal data class ProductLookup(val title:String?,val price:Long?,val photo:ByteArray?,val warning:String?=null)
+internal const val STORE_PRICE_UNAVAILABLE="Магазин не предоставил цену. Введите её вручную."
 private val shopDomains=mapOf(
     "Ozon" to listOf("ozon.ru","ozon.com"),"Wildberries" to listOf("wildberries.ru","wb.ru"),
     "Яндекс Маркет" to listOf("market.yandex.ru"),"Авито" to listOf("avito.ru"),
@@ -320,7 +321,7 @@ private suspend fun lookupWildberries(article:Long,needPhoto:Boolean):ProductLoo
     val price=d?.price?:fallback
     val message=if(d?.price!=null)"Обычная цена открытой карточки для Москвы (минимальная среди доступных вариантов). Проверьте размер, регион и скидки."
         else if(fallback!=null)"Обычная цена из карточки Wildberries. Проверьте размер и регион."
-        else "Магазин не предоставил однозначную цену. Откройте карточку для переноса."
+        else STORE_PRICE_UNAVAILABLE
     ProductLookup(d?.title?:title,price,photo,message+(if(needPhoto&&photo==null)" Главное фото недоступно." else ""))
 }
 private fun rubleText(raw:String?):Long?{
@@ -484,7 +485,7 @@ internal object ProductImporter {
     suspend fun fromRenderedPage(html:String,priceText:String,page:HttpUrl,store:String,needPhoto:Boolean):ProductLookup=withContext(Dispatchers.IO){
         val metadata=parseRenderedProduct(html,priceText,page,store)
         val photo=if(needPhoto)downloadProductPhoto(metadata.image,store)else null
-        val warning=if(metadata.price==null||(needPhoto&&photo==null))"Карточка открыта, но магазин не отдал все данные. Проверьте поля." else "Данные получены из открытой карточки. Проверьте цену."
+        val warning=when{metadata.price==null->STORE_PRICE_UNAVAILABLE;needPhoto&&photo==null->"Главное фото недоступно. Можно добавить его вручную.";else->"Данные получены из открытой карточки. Проверьте цену."}
         ProductLookup(metadata.title,metadata.price,photo,warning)
     }
     suspend fun readSharedImage(context:Context,request:SharedProductRequest):ByteArray?=withContext(Dispatchers.IO){
@@ -506,7 +507,7 @@ internal object ProductImporter {
                 val image=publicImageUrl(metadata.image,seed.store)?:error("Unsupported image")
                 withTimeoutOrNull(7000){PrivateFiles.preparePhoto(publicResponse(image,seed.store,true).bytes)}
             }catch(e:CancellationException){throw e}catch(_:Exception){null}else null
-            ProductLookup(metadata.title,metadata.price,photo,if((seed.price==null&&metadata.price==null)||(needPhoto&&photo==null))"Не все сведения доступны. Проверьте цену и при необходимости добавьте фото вручную." else null)
+            ProductLookup(metadata.title,metadata.price,photo,when{seed.price==null&&metadata.price==null->STORE_PRICE_UNAVAILABLE;needPhoto&&photo==null->"Главное фото недоступно. Можно добавить его вручную.";else->null})
         }catch(e:CancellationException){throw e}catch(_:Exception){
             ProductLookup(null,null,null,"Магазин не предоставил данные карточки. Можно продолжить вручную.")
         }
