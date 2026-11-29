@@ -171,7 +171,7 @@ fun openPickupMap(context:Context,address:String,lat:Double?,lon:Double?){
     },confirmButton={TextButton(onClick={chooser=false}){Text("Закрыть")}})
     if(manual)AlertDialog(onDismissRequest={manual=false},title={Text("Адрес пункта выдачи")},text={Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(UiSpacing.Related)){
         OutlinedTextField(draft,{draft=it},label={Text("Адрес или название")},modifier=Modifier.fillMaxWidth())
-        if(lat!=null)Text("При ручном изменении адреса точка на карте будет сброшена. При необходимости выберите её снова.",style=MaterialTheme.typography.bodySmall)
+        if(lat!=null)Text("При ручном изменении адреса точка на карте будет сброшена. При необходимости выберите её снова.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.error)
     }},confirmButton={Button(enabled=draft.isNotBlank()&&draft.length<=200,onClick={change(draft.trim(),if(draft.trim()==address)lat else null,if(draft.trim()==address)lon else null);manual=false}){Text("Сохранить")}},dismissButton={TextButton(onClick={manual=false}){Text("Отмена")}})
 }
 @OptIn(ExperimentalMaterial3Api::class)
@@ -205,15 +205,16 @@ fun openPickupMap(context:Context,address:String,lat:Double?,lon:Double?){
     var searching by remember{mutableStateOf(false)}
     var locating by remember{mutableStateOf(false)}
     var locationMessage by remember{mutableStateOf("")}
+    var locationWarning by remember{mutableStateOf(false)}
     var userLat by remember{mutableStateOf<Double?>(null)}
     var userLon by remember{mutableStateOf<Double?>(null)}
     fun locate(){
         if(locating)return
-        locating=true;locationMessage="Определяем местоположение…"
+        locating=true;locationWarning=false;locationMessage="Определяем местоположение…"
         scope.launch{
             try{
                 val position=locateForMap(ctx)
-                if(position==null){locationMessage="Местоположение недоступно. Проверьте геолокацию в настройках телефона или найдите адрес.";return@launch}
+                if(position==null){locationWarning=true;locationMessage="Местоположение недоступно. Проверьте геолокацию в настройках телефона или найдите адрес.";return@launch}
                 userLat=position.latitude;userLon=position.longitude
                 x=lonToX(position.longitude);y=latToY(position.latitude);zoom=if(position.accuracy>1000f)13 else 17
                 locationMessage="Найдите нужный ПВЗ рядом с вашим местоположением."
@@ -221,7 +222,7 @@ fun openPickupMap(context:Context,address:String,lat:Double?,lon:Double?){
         }
     }
     val locationPermission=rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()){grants->
-        if(grants.values.any{it})locate() else locationMessage="Доступ к местоположению не предоставлен. Можно найти адрес вручную."
+        if(grants.values.any{it})locate() else {locationWarning=true;locationMessage="Доступ к местоположению не предоставлен. Можно найти адрес вручную."}
     }
     var searchError by remember{mutableStateOf("")}
     var results by remember{mutableStateOf<List<android.location.Address>>(emptyList())}
@@ -295,10 +296,10 @@ fun openPickupMap(context:Context,address:String,lat:Double?,lon:Double?){
                     }){Icon(Icons.Default.Search,"Найти адрес")}
                     if(compact&&!veryShort)IconButton(enabled=!resolving,onClick={editAddress(false)}){Icon(Icons.Default.Edit,"Название ПВЗ")}
                 }
-                if(!veryShort&&locationMessage.isNotBlank())Text(locationMessage,Modifier.padding(horizontal=LocalActionPagePadding.current,vertical=UiSpacing.Tight),style=MaterialTheme.typography.bodySmall)
+                if(!veryShort&&locationMessage.isNotBlank())Text(locationMessage,Modifier.padding(horizontal=LocalActionPagePadding.current,vertical=UiSpacing.Tight),style=MaterialTheme.typography.bodySmall,color=if(locationWarning)MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
                 if(searching||locating||resolving)LinearProgressIndicator(Modifier.fillMaxWidth())
-                if(!veryShort&&addressMessage.isNotBlank())Text(addressMessage,Modifier.padding(horizontal=LocalActionPagePadding.current),style=MaterialTheme.typography.bodySmall,maxLines=2)
-                if(!veryShort&&searchError.isNotBlank())Text(searchError,Modifier.padding(horizontal=LocalActionPagePadding.current),style=MaterialTheme.typography.bodySmall)
+                if(!veryShort&&addressMessage.isNotBlank())Text(addressMessage,Modifier.padding(horizontal=LocalActionPagePadding.current),style=MaterialTheme.typography.bodySmall,maxLines=2,color=MaterialTheme.colorScheme.error)
+                if(!veryShort&&searchError.isNotBlank())Text(searchError,Modifier.padding(horizontal=LocalActionPagePadding.current),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.error)
                 if(results.isNotEmpty())LazyColumn(Modifier.heightIn(max=if(compact)72.dp else 140.dp)){items(results){a->
                     val title=a.getAddressLine(0)?:a.locality?:search
                     ListItem(headlineContent={Text(title)},modifier=Modifier.clickable{x=lonToX(a.longitude);y=latToY(a.latitude);zoom=17;label=cleanPickupAddress(title).orEmpty();labelX=x;labelY=y;results=emptyList()})
@@ -354,7 +355,7 @@ fun openPickupMap(context:Context,address:String,lat:Double?,lon:Double?){
     }
     if(editLabel)AlertDialog(onDismissRequest={editLabel=false;pendingSave=false},title={Text("Адрес пункта выдачи")},text={
         Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(UiSpacing.Related)){
-            Text(if(labelDraft.isBlank()&&pendingSave)"Не удалось определить адрес автоматически. Введите адрес или название ПВЗ." else "Укажите или уточните адрес выбранной точки.")
+            Text(if(labelDraft.isBlank()&&pendingSave)"Не удалось определить адрес автоматически. Введите адрес или название ПВЗ." else "Укажите или уточните адрес выбранной точки.",color=if(labelDraft.isBlank()&&pendingSave)MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
             OutlinedTextField(labelDraft,{if(it.length<=200)labelDraft=it},label={Text("Адрес или название")},modifier=Modifier.fillMaxWidth().testTag("pickup_address"))
             Text("Точные координаты сохраняются для открытия карты.",style=MaterialTheme.typography.bodySmall)
         }

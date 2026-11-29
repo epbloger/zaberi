@@ -133,7 +133,7 @@ import java.util.Locale
         AlertDialog(onDismissRequest={if(!deleting)action=""},title={Text(when(a){"arrived"->"Заказ прибыл";"return"->"Запланировать возврат";"returned"->"Товар возвращён";"cancel"->"Отменить заказ?";"refund"->"Полученные деньги";"pay"->"Оплата";"delete"->"Удалить заказ?";"adjust_refund"->"Уточнить возврат";"undo_received"->"Заказ ещё не получен";"cancel_return"->"Отказаться от возврата?";"reopen"->"Вернуть в активные?";else->"Заказ получен?"})},text={
             Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(UiSpacing.Related)){
                 if(a=="pay")Text("Отметка сохранится в учёте покупок. Деньги не списываются.")
-                if(a=="delete")Text("Заказ, фотографии, история и связанные операции будут удалены без возможности отмены. Восстановить данные можно из ранее созданной резервной копии.")
+                if(a=="delete")Text("Заказ, фотографии, история и связанные операции будут удалены без возможности отмены. Восстановить данные можно из ранее созданной резервной копии.",color=MaterialTheme.colorScheme.error)
                 if(a=="adjust_refund")Text("Укажите общую сумму возврата, включая уже полученные деньги: "+money(o.receivedRefund)+". Если остаток равен нулю, возврат завершится.")
                 if(monetary)Field(amount,{amount=it},if(a=="refund")"Получено, ₽" else if(a=="pay")"Оплачено, ₽" else "Ожидается возврат, ₽",true)
                 if(needsDate)DateField(date,{date=it},when(a){"arrived","undo_received"->"Забрать до";"return"->"Вернуть до";"pay"->"Дата оплаты";"refund"->"Дата поступления";else->"Ожидается возврат"})
